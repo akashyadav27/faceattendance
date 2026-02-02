@@ -4,7 +4,9 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "face_model")
+@Table(name = "face_model", uniqueConstraints = {
+        @UniqueConstraint(columnNames = "employee_id")
+})
 public class FaceModel {
 
     @Id
@@ -17,7 +19,7 @@ public class FaceModel {
     @Column(name = "model_path", nullable = false)
     private String modelPath;
 
-    @Column(name = "created_at", updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     public FaceModel() {

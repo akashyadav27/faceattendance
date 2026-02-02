@@ -1,5 +1,4 @@
-import org.opencv.core.Core;
-import org.opencv.objdetect.CascadeClassifier;
+import org.bytedeco.opencv.opencv_objdetect.CascadeClassifier;
 
 public class HaarCascadeTest {
 

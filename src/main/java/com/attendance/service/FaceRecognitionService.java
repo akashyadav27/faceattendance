@@ -1,95 +1,97 @@
 package com.attendance.service;
 
-import com.attendance.model.FaceEncoding;
-import com.attendance.repository.FaceEncodingRepository;
-import org.bytedeco.opencv.opencv_core.*;
+import org.bytedeco.opencv.opencv_core.Mat;
+import org.bytedeco.opencv.opencv_core.Size;
 import org.bytedeco.opencv.opencv_face.LBPHFaceRecognizer;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.nio.IntBuffer;
-import java.util.List;
+import java.io.File;
 
-import static org.bytedeco.opencv.global.opencv_core.*;
-import static org.bytedeco.opencv.global.opencv_imgcodecs.*;
-import static org.bytedeco.opencv.global.opencv_imgproc.*;
+import static org.bytedeco.opencv.global.opencv_imgproc.COLOR_BGR2GRAY;
+import static org.bytedeco.opencv.global.opencv_imgproc.cvtColor;
+import static org.bytedeco.opencv.global.opencv_imgproc.equalizeHist;
+import static org.bytedeco.opencv.global.opencv_imgproc.resize;
 
 @Service
 public class FaceRecognitionService {
 
-    @Autowired
-    private FaceEncodingRepository faceRepo;
+    // 📁 Directory where enrollment saves LBPH models
+    private static final String MODEL_DIR = "models";
 
+    // 🎯 LBPH confidence threshold (lower = stricter)
+    private static final double CONFIDENCE_THRESHOLD = 80.0;
+
+    /**
+     * Recognize a live face using trained LBPH models.
+     *
+     * @param liveFace preprocessed face (from controller)
+     * @return employeeId if matched, otherwise null
+     */
     public Long recognize(Mat liveFace) {
 
+        // 🔒 Safety checks
         if (liveFace == null || liveFace.empty()) {
+            System.out.println("❌ Live face is null or empty");
             return null;
         }
 
-        // 🔹 PREPROCESS LIVE FACE
-        Mat grayLive = new Mat();
+        // ✅ Ensure grayscale
+        Mat gray = new Mat();
         if (liveFace.channels() == 3) {
-            cvtColor(liveFace, grayLive, COLOR_BGR2GRAY);
+            cvtColor(liveFace, gray, COLOR_BGR2GRAY);
         } else {
-            grayLive = liveFace.clone();
+            gray = liveFace.clone();
         }
-        resize(grayLive, grayLive, new Size(200, 200));
 
-        List<FaceEncoding> encodings = faceRepo.findAll();
-        if (encodings.isEmpty()) {
+        // ✅ Must match enrollment preprocessing
+        resize(gray, gray, new Size(200, 200));
+        equalizeHist(gray, gray);
+
+        File modelDir = new File(MODEL_DIR);
+        if (!modelDir.exists() || modelDir.listFiles() == null) {
+            System.out.println("❌ No trained models found");
             return null;
         }
 
-        // 🔹 MatVector REQUIRED by Bytedeco
-        MatVector images = new MatVector(encodings.size());
-        Mat labels = new Mat(encodings.size(), 1, CV_32SC1);
-        IntBuffer labelBuf = labels.createBuffer();
+        Long bestEmployeeId = null;
+        double bestConfidence = Double.MAX_VALUE;
 
-        int index = 0;
+        // 🔍 Try each trained model
+        for (File modelFile : modelDir.listFiles()) {
 
-        for (FaceEncoding fe : encodings) {
-
-            if (fe.getFaceImage() == null)
+            if (!modelFile.getName().endsWith(".yml")) {
                 continue;
+            }
 
-            Mat img = imdecode(
-                    new Mat(fe.getFaceImage()),
-                    IMREAD_GRAYSCALE);
+            LBPHFaceRecognizer recognizer = LBPHFaceRecognizer.create();
+            recognizer.read(modelFile.getAbsolutePath());
 
-            if (img.empty())
-                continue;
+            int[] predictedLabel = new int[1];
+            double[] confidence = new double[1];
 
-            resize(img, img, new Size(200, 200));
+            recognizer.predict(gray, predictedLabel, confidence);
 
-            images.put(index, img);
-            labelBuf.put(index, fe.getEmployee().getId().intValue());
-            index++;
+            System.out.println(
+                    "🔎 Model: " + modelFile.getName() +
+                            " | Predicted ID: " + predictedLabel[0] +
+                            " | Confidence: " + confidence[0]);
+
+            // lower confidence = better match
+            if (confidence[0] < bestConfidence) {
+                bestConfidence = confidence[0];
+                bestEmployeeId = (long) predictedLabel[0];
+            }
         }
 
-        if (index == 0) {
-            return null;
+        // 🎯 Final decision
+        if (bestEmployeeId != null && bestConfidence < CONFIDENCE_THRESHOLD) {
+            System.out.println(
+                    "✅ MATCHED Employee ID: " + bestEmployeeId +
+                            " | Final Confidence: " + bestConfidence);
+            return bestEmployeeId;
         }
 
-        // 🔹 TRAIN LBPH
-        LBPHFaceRecognizer recognizer = LBPHFaceRecognizer.create(
-                1, 8, 8, 8, 70);
-
-        recognizer.train(images, labels);
-
-        // 🔹 PREDICT
-        int[] predictedLabel = new int[1];
-        double[] confidence = new double[1];
-
-        recognizer.predict(grayLive, predictedLabel, confidence);
-
-        System.out.println(
-                "Predicted Employee ID: " + predictedLabel[0] +
-                        " | Confidence: " + confidence[0]);
-
-        if (confidence[0] < 70) {
-            return (long) predictedLabel[0];
-        }
-
+        System.out.println("❌ Unknown face (confidence too high)");
         return null;
     }
 }

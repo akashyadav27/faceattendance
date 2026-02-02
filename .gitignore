@@ -31,3 +31,22 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Face Attendance Specific ###
+# Compiled Java classes
+bin/
+# Trained face models (LBPH)
+models/
+*.yml
+
+# Debug / captured images
+faces/
+debug/
+
+# Logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
